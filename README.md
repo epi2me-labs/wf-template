@@ -1,6 +1,6 @@
 # Nanopore read QC
 
-Quality control of Oxford Nanopore reads with NanoPlot, optional adapter trimming with Porechop_ABI and length/quality filtering with chopper, summarised in a SNPcode-branded HTML report.
+Quality control of Oxford Nanopore reads with NanoPlot, optional adapter trimming with Porechop_ABI and length/quality filtering with chopper, summarised in a HTML report.
 
 
 
@@ -23,7 +23,7 @@ For every sample, the workflow can:
 + Run NanoPlot again on the filtered reads, so that each sample's reads can be compared before and after filtration.
 + Summarise all samples in one HTML report.
 
-The workflow is built on the [EPI2ME workflow template](https://github.com/epi2me-labs/wf-template) from Oxford Nanopore Technologies, and reuses its input handling and report components.
+The workflow is built on the [EPI2ME workflow template](https://github.com/epi2me-labs/wf-template) from Oxford Nanopore Technologies.
 
 
 

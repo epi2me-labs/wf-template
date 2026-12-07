@@ -285,9 +285,9 @@ workflow pipeline {
 
         raw = prepareRawReads(reads.with_reads.map { meta, fastq, stats -> [meta, fastq] })
 
-        def to_qc = raw.map { meta, fastq -> [meta, fastq, "raw"] }
-        def filtration_logs
-        def versions = getVersions().mix(getVersionsNanoplot())
+        to_qc = raw.map { meta, fastq -> [meta, fastq, "raw"] }
+        filtration_logs = Channel.empty()
+        versions = getVersions().mix(getVersionsNanoplot())
 
         if (params.read_filtration) {
             porechop(raw)
@@ -299,8 +299,6 @@ workflow pipeline {
                 to_qc = to_qc.mix(
                     chopper.out.reads.map { meta, fastq -> [meta, fastq, "filtered"] })
             }
-        } else {
-            filtration_logs = Channel.empty()
         }
 
         qc = nanoplot(to_qc)
