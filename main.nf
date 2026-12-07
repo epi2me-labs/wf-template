@@ -1,14 +1,19 @@
 #!/usr/bin/env nextflow
 
-// Developer notes
+// wf-npreadqc: Nanopore read QC
 //
-// This template workflow provides a basic structure to copy in order
-// to create a new workflow. Current recommended practices are:
-//     i) create a simple command-line interface.
-//    ii) include an abstract workflow scope named "pipeline" to be used
-//        in a module fashion
-//   iii) a second concrete, but anonymous, workflow scope to be used
-//        as an entry point when using this workflow in isolation.
+// For every sample found by ingress (a single FASTQ/BAM file, a folder of files,
+// or a folder of barcode/sample sub-folders):
+//   1. the sample's reads are merged into one file, <alias>_raw.fastq.gz, and
+//      QC'd with NanoPlot;
+//   2. if --read_filtration is set, adapters are trimmed with Porechop_ABI and
+//      reads are filtered by length and mean quality with chopper, giving
+//      <alias>_filtered.fastq.gz;
+//   3. if --post_filter_qc is also set, the filtered reads are QC'd with NanoPlot;
+//   4. one HTML report summarises all samples and stages.
+//
+// The named `pipeline` workflow holds the analysis and can be imported by other
+// workflows; the anonymous workflow at the end is the command-line entry point.
 
 import groovy.json.JsonBuilder
 nextflow.enable.dsl = 2
@@ -20,158 +25,310 @@ include {
 
 
 OPTIONAL_FILE = file("$projectDir/data/OPTIONAL_FILE")
+LOGO = file("$projectDir/data/snpcode_logo.svg")
 
+
+// Software versions, one process per container. Each writes `name,version` lines.
 process getVersions {
-    label "wftemplate"
-    // Note that some wfs can modify this file to add other tools' version.
-    // Add the publishDir directive in the latest one.
-    publishDir "${params.out_dir}", mode: 'copy', pattern: "versions.txt"
+    label "wfnpreadqc"
     cpus 1
+    memory "1 GB"
     output:
-        path "versions.txt"
+        path "versions_common.txt"
     script:
     """
-    python -c "import pysam; print(f'pysam,{pysam.__version__}')" >> versions.txt
-    fastcat --version | sed 's/^/fastcat,/' >> versions.txt
+    python -c "import pysam; print(f'pysam,{pysam.__version__}')" >> versions_common.txt
+    fastcat --version | sed 's/^/fastcat,/' >> versions_common.txt
+    """
+}
+
+process getVersionsNanoplot {
+    label "nanoplot"
+    cpus 1
+    memory "1 GB"
+    output:
+        path "versions_nanoplot.txt"
+    script:
+    """
+    echo "NanoPlot,\$(NanoPlot --version | awk '{print \$NF}')" > versions_nanoplot.txt
+    """
+}
+
+process getVersionsFiltration {
+    label "porechop_abi"
+    cpus 1
+    memory "1 GB"
+    output:
+        path "versions_porechop_abi.txt"
+    script:
+    """
+    echo "Porechop_ABI,\$(porechop_abi --version 2>&1 | tail -n 1 | awk '{print \$NF}')" \
+        > versions_porechop_abi.txt
+    """
+}
+
+process getVersionsChopper {
+    label "chopper"
+    cpus 1
+    memory "1 GB"
+    output:
+        path "versions_chopper.txt"
+    script:
+    """
+    echo "chopper,\$(chopper --version 2>&1 | awk '{print \$NF}')" > versions_chopper.txt
     """
 }
 
 
+// Name each sample's merged reads `<alias>_raw.fastq.gz` and publish them.
+// Ingress has already merged all of the sample's files into one; the new name is a
+// symlink, which publishDir resolves when copying.
+process prepareRawReads {
+    label "wfnpreadqc"
+    cpus 1
+    memory "1 GB"
+    publishDir "${params.out_dir}/${meta.alias}", mode: 'copy'
+    input:
+        tuple val(meta), path("input/*")
+    output:
+        tuple val(meta), path("${meta.alias}_raw.fastq.gz")
+    script:
+    String out = "${meta.alias}_raw.fastq.gz"
+    """
+    files=(input/*)
+    if [ "\${#files[@]}" -eq 1 ]; then
+        ln -s "\$(readlink -f "\${files[0]}")" "${out}"
+    else
+        cat "\${files[@]}" > "${out}"
+    fi
+    """
+}
+
+
+// NanoPlot QC of one sample at one stage (`raw` or `filtered`). The output
+// directory is published as `<alias>/nanoplot_<stage>`. `--raw` keeps the per-read
+// lengths and qualities for the workflow report; `--no_static` skips PNG export,
+// which would try to download a Chrome browser at run time.
+process nanoplot {
+    label "nanoplot"
+    cpus params.threads
+    memory { 4.GB * task.attempt }
+    maxRetries 2
+    errorStrategy { task.exitStatus in [137, 140] ? 'retry' : 'finish' }
+    publishDir "${params.out_dir}/${meta.alias}", mode: 'copy', saveAs: { "nanoplot_${stage}" }
+    input:
+        tuple val(meta), path(reads), val(stage)
+    output:
+        tuple val(meta), val(stage), path("${meta.alias}__nanoplot_${stage}")
+    script:
+    String outdir = "${meta.alias}__nanoplot_${stage}"
+    String prefix = "${meta.alias}_${stage}_"
+    """
+    # matplotlib and plotly need a writable home when the container runs as the host user
+    export HOME="\$PWD" MPLCONFIGDIR="\$PWD/.mpl"
+    mkdir -p "${outdir}"
+    n_bytes=\$( (zcat -f "${reads}" 2>/dev/null || true) | head -c 1 | wc -c)
+    if [ "\$n_bytes" -eq 0 ]; then
+        echo "No reads for ${meta.alias} (${stage}); skipping NanoPlot."
+        printf 'Metrics\\tdataset\\nnumber_of_reads\\t0\\nnumber_of_bases\\t0\\n' \
+            > "${outdir}/${prefix}NanoStats.txt"
+        exit 0
+    fi
+    NanoPlot \
+        --fastq "${reads}" \
+        --threads ${task.cpus} \
+        --outdir "${outdir}" \
+        --prefix "${prefix}" \
+        --title "${meta.alias} (${stage} reads)" \
+        --tsv_stats \
+        --raw \
+        --N50 \
+        --no_static
+    """
+}
+
+
+// Adapter trimming with Porechop_ABI, which infers the adapter sequences from the
+// reads themselves (-abi). Reads with adapters in their middle (likely chimeras)
+// are split at the adapter (default), discarded (--discard_middle) or left alone
+// (--no_split). If inference fails (too few or too short reads), Porechop's
+// built-in adapter list is used instead.
+process porechop {
+    label "porechop_abi"
+    cpus params.threads
+    memory { 8.GB * task.attempt }
+    maxRetries 2
+    errorStrategy { task.exitStatus in [137, 140] ? 'retry' : 'finish' }
+    publishDir "${params.out_dir}/${meta.alias}", mode: 'copy', pattern: "*.log"
+    input:
+        tuple val(meta), path(reads)
+    output:
+        tuple val(meta), path("${meta.alias}_trimmed.fastq.gz"), emit: reads
+        tuple val(meta), path("${meta.alias}_porechop_abi.log"), emit: log
+    script:
+    String out = "${meta.alias}_trimmed.fastq.gz"
+    String log = "${meta.alias}_porechop_abi.log"
+    String middle_arg = params.no_split ? "--no_split" \
+        : (params.discard_middle ? "--discard_middle" : "")
+    """
+    n_bytes=\$( (zcat -f "${reads}" 2>/dev/null || true) | head -c 1 | wc -c)
+    if [ "\$n_bytes" -eq 0 ]; then
+        echo "No reads for ${meta.alias}; skipping Porechop_ABI." > "${log}"
+        echo -n | gzip > "${out}"
+        exit 0
+    fi
+    common_args=(--input "${reads}" --output "${out}" --format fastq.gz \
+        --threads ${task.cpus} ${middle_arg})
+    if ! porechop_abi --ab_initio --temp_dir "\$PWD/porechop_tmp" "\${common_args[@]}" \
+        > "${log}" 2>&1
+    then
+        # adapter inference fails when a sample has too few or too short reads;
+        # fall back to Porechop's built-in list of known adapters
+        echo "WARNING: ab initio adapter inference failed; trimming with the built-in adapter list instead." \
+            | tee -a "${log}"
+        porechop_abi "\${common_args[@]}" >> "${log}" 2>&1
+    fi
+    rm -rf porechop_tmp
+    """
+}
+
+
+// Length and quality filtering with chopper. chopper reports how many reads it
+// kept on stderr; that line is saved in the log and shown in the report.
+process chopper {
+    label "chopper"
+    cpus params.threads
+    memory "2 GB"
+    publishDir "${params.out_dir}/${meta.alias}", mode: 'copy'
+    input:
+        tuple val(meta), path(reads)
+    output:
+        tuple val(meta), path("${meta.alias}_filtered.fastq.gz"), emit: reads
+        tuple val(meta), path("${meta.alias}_chopper.log"), emit: log
+    script:
+    String out = "${meta.alias}_filtered.fastq.gz"
+    String max_arg = params.max_read_length ? "--maxlength ${params.max_read_length}" : ""
+    """
+    chopper \
+        --input "${reads}" \
+        --quality ${params.min_read_qscore} \
+        --minlength ${params.min_read_length} \
+        ${max_arg} \
+        --threads ${task.cpus} \
+        2> "${meta.alias}_chopper.log" \
+        | gzip > "${out}"
+    """
+}
+
+
+// One HTML report for all samples, plus the combined software versions.
 process makeReport {
     label "wf_common"
-    publishDir "${params.out_dir}", mode: 'copy', pattern: "wf-template*-report.html"
+    cpus 1
+    memory { 4.GB * task.attempt }
+    maxRetries 2
+    errorStrategy { task.exitStatus in [137, 140] ? 'retry' : 'finish' }
+    publishDir "${params.out_dir}", mode: 'copy'
     input:
-        // `analysis_group` can be `null`
-        tuple val(analysis_group), val(metadata), path(stats, stageAs: "stats_*")
-        path client_fields
+        val samples
+        path "nanoplot/*"
+        path "logs/*"
         path "versions/*"
         path "params.json"
+        path logo
+        path client_fields
         val wf_version
     output:
-        path "wf-template-*.html"
+        path "wf-npreadqc-report.html"
+        path "versions.txt"
     script:
-        String report_name = analysis_group ? \
-            "wf-template-$analysis_group-report.html" : "wf-template-report.html"
-        String metadata = new JsonBuilder(metadata).toPrettyString().replaceAll("'", "'\\\\''")
-        String group_arg = analysis_group ? "--analysis_group $analysis_group" : ""
-        String stats_args = stats ? "--stats $stats" : ""
+        String samples_json = new JsonBuilder(samples).toPrettyString().replaceAll("'", "'\\\\''")
         String client_fields_args = client_fields.name == OPTIONAL_FILE.name ? "" : "--client_fields $client_fields"
+        String middle_mode = params.no_split ? "none" : (params.discard_middle ? "discard" : "split")
+        String max_arg = params.max_read_length ? "--max_read_length ${params.max_read_length}" : ""
     """
-    echo '${metadata}' > metadata.json
-    workflow-glue report $report_name \
-        $group_arg \
-        --versions versions \
-        $stats_args \
-        $client_fields_args \
+    echo '${samples_json}' > samples.json
+    cat versions/* > versions.txt
+    workflow-glue report wf-npreadqc-report.html \
+        --samples samples.json \
+        --nanoplot_dir nanoplot \
+        --logs_dir logs \
+        --versions versions.txt \
         --params params.json \
-        --metadata metadata.json \
-        --wf_version $wf_version
+        --logo ${logo} \
+        --read_filtration ${params.read_filtration} \
+        --post_filter_qc ${params.read_filtration && params.post_filter_qc} \
+        --middle_adapters ${middle_mode} \
+        --min_read_length ${params.min_read_length} \
+        ${max_arg} \
+        --min_read_qscore ${params.min_read_qscore} \
+        --wf_version ${wf_version} \
+        ${client_fields_args}
     """
 }
 
-// Use publishDir when possible in the process but this is for when is needed output
-// different files. E.g.: outputs from ingress processes or inputs provided by the user.
-// See https://github.com/nextflow-io/nextflow/issues/1636. This is the only way to
-// publish files from a workflow whilst decoupling the publish from the process steps.
-// The process takes a tuple containing the filename and the name of a sub-directory to
-// put the file into. If the latter is `null`, puts it into the top-level directory.
-process publish {
-    // publish inputs to output directory
-    label "wftemplate"
-    publishDir (
-        params.out_dir,
-        mode: "copy",
-        saveAs: { dirname ? "$dirname/$fname" : fname }
-    )
-    input:
-        tuple path(fname), val(dirname)
-    output:
-        path fname
-    """
-    echo "Writing output files"
-    """
-}
-
-// Creates a new directory named after the sample alias and moves the ingress results
-// into it.
-process collectIngressResultsInDir {
-    label "wftemplate"
-    input:
-        // both inputs might be `OPTIONAL_FILE` --> stage in different sub-directories
-        // to avoid name collisions
-        tuple val(meta),
-            path(reads, stageAs: "reads/*"),
-            path(index, stageAs: "index/*"),
-            path(stats, stageAs: "stats/*")
-    output:
-        // use sub-dir to avoid name clashes (in the unlikely event of a sample alias
-        // being `reads` or `stats`)
-        path "out/*"
-    script:
-    String outdir = "out/${meta["alias"].replaceAll("'", "'\\\\''")}"
-    String metaJson = new JsonBuilder(meta).toPrettyString().replaceAll("'", "'\\\\''")
-    String reads = reads.fileName.name == OPTIONAL_FILE.name ? "" : reads
-    String index = index.fileName.name == OPTIONAL_FILE.name ? "" : index
-    String stats = stats.fileName.name == OPTIONAL_FILE.name ? "" : stats
-    """
-    mkdir -p '$outdir'
-    echo '$metaJson' > metamap.json
-    mv metamap.json $reads $stats $index '$outdir'
-    """
-}
 
 // workflow module
 workflow pipeline {
     take:
+        // channel of `[meta, reads, stats]` from ingress
         reads
     main:
-        // fastq_ingress doesn't have the index; add one extra null for compatibility.
-        // We do not use variable name as assigning variable name with a tuple
-        // not matching (e.g. meta, bam, bai, stats <- [meta, bam, stats]) causes
-        // the workflow to crash.
-        reads = reads
-        .map{
-            it.size() == 4 ? it : [it[0], it[1], null, it[2]]
+        // sample sheet entries without any reads cannot be analysed
+        reads = reads.branch { meta, fastq, stats ->
+            with_reads: fastq
+            no_reads: true
+        }
+        reads.no_reads.subscribe { meta, fastq, stats ->
+            log.warn "No reads found for sample '${meta.alias}'; it is left out of the analysis."
         }
 
-        client_fields = params.client_fields && file(params.client_fields).exists() ? file(params.client_fields) : OPTIONAL_FILE
-        software_versions = getVersions()
-        workflow_params = getParams()
+        raw = prepareRawReads(reads.with_reads.map { meta, fastq, stats -> [meta, fastq] })
 
-        for_report = reads
-        | map { meta, path, index, stats ->
-            // keep track of whether a sample has stats (since it's possible that there
-            // are are samples that only occurred in the sample sheet but didn't have
-            // any reads)
-            [meta.analysis_group, meta + [has_stats: stats as boolean], stats]
+        def to_qc = raw.map { meta, fastq -> [meta, fastq, "raw"] }
+        def filtration_logs
+        def versions = getVersions().mix(getVersionsNanoplot())
+
+        if (params.read_filtration) {
+            porechop(raw)
+            chopper(porechop.out.reads)
+            filtration_logs = porechop.out.log.mix(chopper.out.log)
+                .map { meta, log_file -> log_file }
+            versions = versions.mix(getVersionsFiltration(), getVersionsChopper())
+            if (params.post_filter_qc) {
+                to_qc = to_qc.mix(
+                    chopper.out.reads.map { meta, fastq -> [meta, fastq, "filtered"] })
+            }
+        } else {
+            filtration_logs = Channel.empty()
         }
-        | groupTuple
-        | map { analysis_group, metas, stats ->
-            // get rid of `null` entries from the stats list (the process will still
-            // launch if the list is empty)
-            [analysis_group, metas, stats - null]
-        }
+
+        qc = nanoplot(to_qc)
+
+        // sample records for the report, sorted by alias
+        samples = raw
+            .map { meta, fastq -> meta.findAll { k, v -> k != "group_key" } }
+            .toSortedList { a, b -> a.alias <=> b.alias }
+
+        client_fields = params.client_fields && file(params.client_fields).exists() \
+            ? file(params.client_fields) : OPTIONAL_FILE
 
         report = makeReport(
-            for_report,
+            samples,
+            qc.map { meta, stage, dir -> dir }.collect(),
+            filtration_logs.collect().ifEmpty([OPTIONAL_FILE]),
+            versions.collect(),
+            getParams(),
+            LOGO,
             client_fields,
-            software_versions,
-            workflow_params,
             workflow.manifest.version
         )
-
-        // replace `null` with path to optional file
-        reads
-        | map {
-            meta, path, index, stats ->
-            [ meta, path ?: OPTIONAL_FILE, index ?: OPTIONAL_FILE, stats ?: OPTIONAL_FILE ]
-        }
-        | collectIngressResultsInDir
     emit:
-        ingress_results = collectIngressResultsInDir.out
-        report
+        raw_reads = raw
+        nanoplot = qc
+        report = report[0]
         // TODO: use something more useful as telemetry
-        telemetry = workflow_params
+        telemetry = samples
 }
 
 
@@ -181,66 +338,49 @@ workflow {
 
     Pinguscript.ping_start(nextflow, workflow, params)
 
+    if (params.discard_middle && params.no_split) {
+        error "`--discard_middle` and `--no_split` cannot be used together: " +
+            "`--no_split` skips the search for middle adapters, so there is nothing to discard."
+    }
+    if (params.max_read_length && params.max_read_length < params.min_read_length) {
+        error "`--max_read_length` (${params.max_read_length}) must not be smaller than " +
+            "`--min_read_length` (${params.min_read_length})."
+    }
+
     def samples
     if (params.fastq) {
         samples = fastq_ingress([
-            "input":params.fastq,
-            "sample":params.sample,
-            "sample_sheet":params.sample_sheet,
-            "analyse_unclassified":params.analyse_unclassified,
-            "analyse_fail":params.analyse_fail,
+            "input": params.fastq,
+            "sample": params.sample,
+            "sample_sheet": params.sample_sheet,
+            "analyse_unclassified": params.analyse_unclassified,
+            "analyse_fail": params.analyse_fail,
             "stats": params.wf.fastcat_stats,
             "fastcat_extra_args": "",
             "required_sample_types": [],
-            "fastq_chunk": params.fastq_chunk,
+            "fastq_chunk": null,
             "per_read_stats": params.wf.per_read_stats,
             "allow_multiple_basecall_models": params.wf.allow_multiple_basecall_models,
         ])
     } else {
         // if we didn't get a `--fastq`, there must have been a `--bam` (as is codified
-        // by the schema)
+        // by the schema); BAM is converted to FASTQ for QC and filtering
         samples = xam_ingress([
-            "input":params.bam,
-            "sample":params.sample,
-            "sample_sheet":params.sample_sheet,
-            "analyse_unclassified":params.analyse_unclassified,
-            "analyse_fail":params.analyse_fail,
+            "input": params.bam,
+            "sample": params.sample,
+            "sample_sheet": params.sample_sheet,
+            "analyse_unclassified": params.analyse_unclassified,
+            "analyse_fail": params.analyse_fail,
             "keep_unaligned": params.wf.keep_unaligned,
             "stats": params.wf.bamstats,
             "return_fastq": params.wf.return_fastq,
-            "fastq_chunk": params.fastq_chunk,
+            "fastq_chunk": null,
             "per_read_stats": params.wf.per_read_stats,
             "allow_multiple_basecall_models": params.wf.allow_multiple_basecall_models,
         ])
     }
 
-    // group back the possible multiple fastqs from the chunking. In
-    // a "real" workflow this wouldn't be done immediately here and
-    // we'd do something more interesting first. Note that groupTuple
-    // will give us a file list of `[null]` for missing samples, reduce
-    // this back to `null`.
-    def decorate_samples
-    if (params.wf.return_fastq || params.fastq) {
-        decorate_samples = samples
-            .map {meta, fname, stats ->
-                [meta["group_key"], meta, fname, stats]}
-            .groupTuple()
-            .map { key, metas, fnames, statss ->
-                if (fnames[0] == null) {fnames = null}
-                // put all the group_indexes into a single list for safe keeping (mainly testing)
-                [
-                    metas[0] + ["group_index":  metas.collect{it["group_index"]}],
-                    fnames, statss[0]]
-            }
-    } else {
-        decorate_samples = samples
-    }
-
-    pipeline(decorate_samples)
-    ch_to_publish = pipeline.out.ingress_results
-        | map { [it, "${params.fastq ? "fastq" : "xam"}_ingress_results"] }
-
-    ch_to_publish | publish
+    pipeline(samples)
 }
 
 workflow.onComplete {

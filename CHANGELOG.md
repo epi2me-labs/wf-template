@@ -4,6 +4,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [v0.1.0]
+First release of wf-npreadqc, built from the EPI2ME wf-template v5.7.1.
+### Added
+- NanoPlot QC of each sample's merged reads, published as `<alias>/<alias>_raw.fastq.gz` with NanoPlot outputs in `<alias>/nanoplot_raw/`.
+- Read filtration (`--read_filtration`): adapter trimming with Porechop_ABI (`--ab_initio`; reads with middle adapters are split by default, discarded with `--discard_middle`, or left alone with `--no_split`) followed by length and quality filtering with chopper (`--min_read_length` default 200, `--max_read_length` default no limit, `--min_read_qscore` default Q10), published as `<alias>/<alias>_filtered.fastq.gz`.
+- NanoPlot QC of the filtered reads (`--post_filter_qc`), published in `<alias>/nanoplot_filtered/`.
+- SNPcode-branded HTML report, `wf-npreadqc-report.html`, with separate results tables for raw and filtered reads from the NanoPlot statistics, a read filtration summary, and per-sample read length, quality and yield plots (with raw, filtered and raw-vs-filtered sub-tabs), Porechop_ABI adapters and NanoPlot statistics chosen from a sample dropdown menu.
+- Fallback to Porechop's built-in adapter list when Porechop_ABI cannot infer adapters (samples with very few or very short reads).
+- `--threads` option for the NanoPlot, Porechop_ABI and chopper tasks.
+- `.gitattributes` to keep Unix line endings in Windows checkouts.
+- Metro map of the workflow (`docs/images/wf-npreadqc_metro_map.svg`) in the README's pipeline overview.
+### Changed
+- BAM input is converted to FASTQ, keeping unaligned reads.
+- Samples whose reads come from more than one basecall model are analysed instead of dropped.
+- `--disable_ping` is on by default.
+### Removed
+- The `--fastq_chunk` option and the template's per-sample ingress result folders.
+- Analysis groups: the workflow makes one report for all samples.
+
 ## [v5.7.1]
 ### Changed
 - Update documentation pre-commit to use epi2melabs 0.0.62 to:

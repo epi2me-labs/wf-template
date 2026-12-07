@@ -1,3 +1,3 @@
-+ [Importing third-party workflows into EPI2ME Labs](https://labs.epi2me.io/nexflow-for-epi2melabs/)
++ [Importing third-party workflows into EPI2ME](https://epi2me.nanoporetech.com/nexflow-for-epi2melabs/)
 
-See the [EPI2ME website](https://labs.epi2me.io/) for lots of other resources and blog posts.
+See the [SNPcode website](https://www.snpcode.co.in/) for more about SNPcode's genomics services.

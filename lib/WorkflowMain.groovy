@@ -6,6 +6,10 @@ class WorkflowMain {
     // Citation string for pipeline
     public static String citation(workflow) {
         return "If you use ${workflow.manifest.name} for your analysis please cite:\n\n" +
+            "* NanoPlot and chopper (NanoPack2)\n" +
+            "  https://doi.org/10.1093/bioinformatics/btad311\n" +
+            "* Porechop_ABI\n" +
+            "  https://doi.org/10.1093/bioadv/vbac085\n" +
             "* The nf-core framework\n" +
             "  https://doi.org/10.1038/s41587-020-0439-x\n\n"
     }

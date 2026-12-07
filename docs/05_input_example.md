@@ -1,5 +1,7 @@
 <!---Example of input folder structure, delete and edit as appropriate per workflow.--->
 This workflow accepts either FASTQ or BAM files as input.
+BAM input is converted to FASTQ, keeping both aligned and unaligned reads.
+Whatever the layout, each sample's files are merged into one file named after the sample, `<sample>_raw.fastq.gz`, which is QC'd and filtered.
 
 
 ### Single file
@@ -49,7 +51,7 @@ The folders may have any name, however folders named `unclassified` will be igno
 
 A folder containing more than one level of folders.
 The anticipated use case here is for analysing a MinKNOW experiment folder where the output format is BAM files.
-FASTQ files are not supported in this layout at this time.
+FASTQ files are not supported in this layout at this time: for FASTQ data, give the run's `fastq_pass` folder instead, which has the barcode-folder layout above.
 
 ```
 ─── input_folder

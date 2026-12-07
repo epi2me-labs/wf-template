@@ -1,0 +1,127 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="600" viewBox="0 0 1200 600" font-family="Helvetica, Arial, sans-serif">
+  <title>wf-npreadqc metro map</title>
+  <desc>Reads are merged per sample and QC'd with NanoPlot; optionally trimmed with Porechop_ABI, filtered with chopper and QC'd again; all results feed one HTML report.</desc>
+  <defs>
+    <marker id="arrow-navy" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
+      <path d="M 0 0 L 10 5 L 0 10 z" fill="#18212D"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="600" fill="#ffffff"/>
+
+  <!-- title -->
+  <text x="40" y="48" font-size="28" font-weight="700" fill="#18212D">wf-npreadqc</text>
+  <text x="40" y="74" font-size="15" fill="#5b6670">Nanopore read QC by SNPcode</text>
+  <rect x="40" y="86" width="200" height="4" fill="#FFA800"/>
+
+  <!-- ===== lines (drawn first, stations on top) ===== -->
+  <!-- inputs converge on ingress -->
+  <g fill="none" stroke="#219EBC" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 120 170 C 175 170, 175 250, 230 250"/>
+    <path d="M 120 250 L 230 250"/>
+    <path d="M 120 330 C 175 330, 175 250, 230 250"/>
+    <!-- raw QC line: ingress -> raw reads -> NanoPlot raw -> report -->
+    <path d="M 230 250 L 1050 250"/>
+  </g>
+
+  <!-- filtration line: branches from raw reads, rejoins at the report -->
+  <g fill="none" stroke="#FFA800" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 400 262 C 400 330, 440 400, 510 400 L 830 400"/>
+    <path d="M 830 400 L 930 400" stroke-dasharray="18 10"/>
+    <path d="M 930 400 C 1000 400, 1050 340, 1050 262" stroke-dasharray="18 10"/>
+  </g>
+
+  <!-- ===== stations ===== -->
+  <!-- inputs -->
+  <g font-size="14" fill="#18212D">
+    <rect x="40" y="152" width="80" height="36" rx="8" fill="#F2F7F9" stroke="#219EBC" stroke-width="2"/>
+    <text x="80" y="175" text-anchor="middle" font-weight="700">FASTQ</text>
+    <rect x="40" y="232" width="80" height="36" rx="8" fill="#F2F7F9" stroke="#219EBC" stroke-width="2"/>
+    <text x="80" y="255" text-anchor="middle" font-weight="700">BAM</text>
+    <rect x="40" y="312" width="80" height="36" rx="8" fill="#F2F7F9" stroke="#219EBC" stroke-width="2"/>
+    <text x="80" y="329" text-anchor="middle" font-weight="700" font-size="12">barcode</text>
+    <text x="80" y="342" text-anchor="middle" font-weight="700" font-size="12">folders</text>
+  </g>
+
+  <g stroke-width="6" fill="#ffffff">
+    <circle cx="230" cy="250" r="16" stroke="#219EBC"/>
+    <circle cx="400" cy="250" r="16" stroke="#219EBC"/>
+    <circle cx="620" cy="250" r="16" stroke="#219EBC"/>
+    <circle cx="600" cy="400" r="16" stroke="#FFA800"/>
+    <circle cx="740" cy="400" r="16" stroke="#FFA800"/>
+    <circle cx="830" cy="400" r="12" stroke="#FFA800"/>
+    <circle cx="930" cy="400" r="16" stroke="#FFA800"/>
+  </g>
+  <!-- report terminus -->
+  <rect x="1030" y="226" width="40" height="48" rx="10" fill="#18212D"/>
+  <circle cx="1050" cy="250" r="9" fill="#FFA800"/>
+
+  <!-- station labels -->
+  <g fill="#18212D" text-anchor="middle">
+    <text x="230" y="214" font-size="16" font-weight="700">Ingress</text>
+    <text x="230" y="290" font-size="12" fill="#5b6670">sample sheet,</text>
+    <text x="230" y="305" font-size="12" fill="#5b6670">BAM → FASTQ</text>
+
+    <text x="400" y="214" font-size="16" font-weight="700">Merge</text>
+    <text x="400" y="196" font-size="12" fill="#5b6670">one file per sample</text>
+
+    <text x="620" y="214" font-size="16" font-weight="700">NanoPlot</text>
+    <text x="620" y="196" font-size="12" fill="#5b6670">raw read QC</text>
+
+    <text x="600" y="446" font-size="16" font-weight="700">Porechop_ABI</text>
+    <text x="600" y="464" font-size="12" fill="#5b6670">infer + trim adapters</text>
+
+    <text x="740" y="364" font-size="16" font-weight="700">chopper</text>
+    <text x="740" y="346" font-size="12" fill="#5b6670">length + quality filter</text>
+
+    <text x="930" y="446" font-size="16" font-weight="700">NanoPlot</text>
+    <text x="930" y="464" font-size="12" fill="#5b6670">filtered read QC</text>
+
+    <text x="1082" y="256" font-size="16" font-weight="700" text-anchor="start">Report</text>
+  </g>
+
+  <!-- output files -->
+  <g font-size="12" fill="#18212D">
+    <path d="M 400 266 L 400 318" stroke="#9aa5ad" stroke-width="2" stroke-dasharray="4 4"/>
+    <rect x="322" y="318" width="156" height="26" rx="5" fill="#ffffff" stroke="#9aa5ad"/>
+    <text x="400" y="336" text-anchor="middle" font-family="Consolas, Menlo, monospace">&lt;sample&gt;_raw.fastq.gz</text>
+
+    <path d="M 830 388 L 830 330" stroke="#9aa5ad" stroke-width="2" stroke-dasharray="4 4"/>
+    <rect x="740" y="290" width="180" height="26" rx="5" fill="#ffffff" stroke="#9aa5ad"/>
+    <text x="830" y="308" text-anchor="middle" font-family="Consolas, Menlo, monospace">&lt;sample&gt;_filtered.fastq.gz</text>
+
+    <path d="M 1050 226 L 1050 190" stroke="#18212D" stroke-width="2" marker-end="url(#arrow-navy)"/>
+    <rect x="957" y="156" width="186" height="26" rx="5" fill="#18212D"/>
+    <text x="1050" y="174" text-anchor="middle" fill="#ffffff" font-family="Consolas, Menlo, monospace">wf-npreadqc-report.html</text>
+  </g>
+
+  <!-- options -->
+  <g font-size="12" fill="#5b6670">
+    <text x="450" y="428" font-weight="700" fill="#B37600" text-anchor="end">--read_filtration</text>
+    <text x="1000" y="430" font-weight="700" fill="#B37600">--post_filter_qc</text>
+
+    <rect x="500" y="486" width="200" height="74" rx="6" fill="#FFF8E8" stroke="#FFA800"/>
+    <text x="512" y="506" font-weight="700" fill="#18212D">Middle adapters</text>
+    <text x="512" y="524">split (default)</text>
+    <text x="512" y="540">--discard_middle</text>
+    <text x="512" y="556">--no_split</text>
+
+    <rect x="716" y="486" width="230" height="74" rx="6" fill="#FFF8E8" stroke="#FFA800"/>
+    <text x="728" y="506" font-weight="700" fill="#18212D">Filters</text>
+    <text x="728" y="524">--min_read_length 200</text>
+    <text x="728" y="540">--max_read_length (no limit)</text>
+    <text x="728" y="556">--min_read_qscore 10</text>
+  </g>
+
+  <!-- legend -->
+  <g font-size="13" fill="#18212D">
+    <line x1="40" y1="470" x2="80" y2="470" stroke="#219EBC" stroke-width="8" stroke-linecap="round"/>
+    <text x="92" y="475">Raw read QC</text>
+    <line x1="40" y1="498" x2="80" y2="498" stroke="#FFA800" stroke-width="8" stroke-linecap="round"/>
+    <text x="92" y="503">Read filtration (optional)</text>
+    <line x1="40" y1="526" x2="80" y2="526" stroke="#FFA800" stroke-width="8" stroke-linecap="round" stroke-dasharray="10 6"/>
+    <text x="92" y="531">Post-filtration QC (optional)</text>
+    <rect x="44" y="544" width="32" height="20" rx="5" fill="#18212D"/>
+    <text x="92" y="559">Summary report</text>
+  </g>
+</svg>

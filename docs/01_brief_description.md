@@ -1,1 +1,1 @@
-Nextflow workflow template repository.
+Quality control of Oxford Nanopore reads with NanoPlot, optional adapter trimming with Porechop_ABI and length/quality filtering with chopper, summarised in a SNPcode-branded HTML report.

@@ -1,12 +1,10 @@
 {
     "$schema": "http://json-schema.org/draft-07/schema",
-    "$id": "https://raw.githubusercontent.com/./master/nextflow_schema.json",
-    "title": "epi2me-labs/wf-template",
-    "workflow_title": "Template workflow",
-    "description": "Nextflow workflow template repository.",
-    "demo_url": "https://ont-exd-int-s3-euwst1-epi2me-labs.s3.amazonaws.com/wf-template/wf-template-demo.tar.gz",
-    "aws_demo_url": "https://ont-exd-int-s3-euwst1-epi2me-labs.s3.amazonaws.com/wf-template/wf-template-demo/aws.nextflow.config",
-    "url": "https://github.com/epi2me-labs/wf-template",
+    "$id": "https://raw.githubusercontent.com/snpcode/wf-npreadqc/master/nextflow_schema.json",
+    "title": "snpcode/wf-npreadqc",
+    "workflow_title": "Nanopore read QC",
+    "description": "Quality control of Oxford Nanopore reads with NanoPlot, optional adapter trimming with Porechop_ABI and length/quality filtering with chopper, summarised in a SNPcode-branded HTML report.",
+    "url": "https://github.com/snpcode/wf-npreadqc",
     "type": "object",
     "definitions": {
         "input": {
@@ -20,13 +18,13 @@
                     "format": "path",
                     "title": "FASTQ",
                     "description": "FASTQ files to use in the analysis.",
-                    "help_text": "This accepts one of four cases: (i) the path to a single FASTQ file; (ii) the path to a folder containing FASTQ files; (iii) the path to a folder containing one level of sub-folders which in turn contain FASTQ files; (iv) the path to a MinKNOW experiment folder containing sub-folders for each sequenced sample. In the first and second case, a sample name can be supplied with `--sample`. In the third case, the data is assumed to be multiplexed with the names of the sub-folders as barcodes, and a sample sheet can be provided with `--sample_sheet`. In the fourth case, the data is assumed to be multiplexed with the names of the sub-folders as samples, and a sample sheet and/or sample name must be provided to indicate which samples to analyse."
+                    "help_text": "This accepts one of three cases: (i) the path to a single FASTQ file; (ii) the path to a folder containing FASTQ files; (iii) the path to a folder containing one level of sub-folders which in turn contain FASTQ files. In the first and second case, a sample name can be supplied with `--sample`. In the third case, the data is assumed to be multiplexed with the names of the sub-folders as barcodes, and a sample sheet can be provided with `--sample_sheet`. For a MinKNOW run folder, give the path to its `fastq_pass` folder."
                 },
                 "bam": {
                     "type": "string",
                     "format": "path",
                     "description": "BAM or unaligned BAM (uBAM) files to use in the analysis.",
-                    "help_text": "This accepts one of four cases: (i) the path to a single BAM file; (ii) the path to a folder containing BAM files; (iii) the path to a folder containing one level of sub-folders which in turn contain BAM files; (iv) the path to a MinKNOW experiment folder containing sub-folders for each sequenced sample. In the first and second case, a sample name can be supplied with `--sample`. In the third case, the data is assumed to be multiplexed with the names of the sub-folders as barcodes, and a sample sheet can be provided with `--sample_sheet`. In the fourth case, the data is assumed to be multiplexed with the names of the sub-folders as samples, and a sample sheet and/or sample name must be provided to indicate which samples to analyse."
+                    "help_text": "This accepts one of four cases: (i) the path to a single BAM file; (ii) the path to a folder containing BAM files; (iii) the path to a folder containing one level of sub-folders which in turn contain BAM files; (iv) the path to a MinKNOW experiment folder containing sub-folders for each sequenced sample. In the first and second case, a sample name can be supplied with `--sample`. In the third case, the data is assumed to be multiplexed with the names of the sub-folders as barcodes, and a sample sheet can be provided with `--sample_sheet`. In the fourth case, the data is assumed to be multiplexed with the names of the sub-folders as samples, and a sample sheet and/or sample name must be provided to indicate which samples to analyse. BAM input is converted to FASTQ for QC and filtration; aligned and unaligned reads are both kept."
                 },
                 "analyse_unclassified": {
                     "type": "boolean",
@@ -48,12 +46,6 @@
                     "description": "A JSON file of key value pairs to display on the report.",
                     "help_text": "This is used to populate a table of additional information (for example, about upstream components of an assay) to the workflow report.",
                     "hidden": true
-                },
-                "fastq_chunk": {
-                    "title": "Fastq chunk size",
-                    "type": "integer",
-                    "description": "Sets the maximum number of reads per chunk returned from the data ingress layer.",
-                    "help_text": "Default is to not chunk data and return a single FASTQ file."
                 }
             },
             "oneOf": [
@@ -87,6 +79,63 @@
                 }
             }
         },
+        "qc_options": {
+            "title": "QC and Filtration Options",
+            "type": "object",
+            "fa_icon": "fas fa-filter",
+            "description": "Options for read filtration and quality control.",
+            "properties": {
+                "read_filtration": {
+                    "type": "boolean",
+                    "default": true,
+                    "title": "Read filtration",
+                    "description": "Trim adapters with Porechop_ABI and filter reads by length and quality with chopper.",
+                    "help_text": "Porechop_ABI infers the adapter sequences from the reads themselves and trims them from read ends; reads with an adapter in their middle (likely chimeras) are split at the adapter unless `discard_middle` or `no_split` is set. chopper then removes reads shorter than `min_read_length`, longer than `max_read_length` or with a mean quality below `min_read_qscore`. The filtered reads are written to `<sample>/<sample>_filtered.fastq.gz`."
+                },
+                "discard_middle": {
+                    "type": "boolean",
+                    "default": false,
+                    "title": "Discard reads with middle adapters",
+                    "description": "Discard reads with an adapter in their middle instead of splitting them.",
+                    "help_text": "By default Porechop_ABI splits a read with an adapter in its middle (usually a chimera of two molecules) into separate reads. With this option such reads are discarded instead. Cannot be combined with `no_split`."
+                },
+                "no_split": {
+                    "type": "boolean",
+                    "default": false,
+                    "title": "Do not look for middle adapters",
+                    "description": "Only trim adapters from read ends; do not split or discard reads with middle adapters.",
+                    "help_text": "Skips Porechop_ABI's search for adapters in the middle of reads, so chimeric reads are kept as they are. Cannot be combined with `discard_middle`."
+                },
+                "min_read_length": {
+                    "type": "integer",
+                    "default": 200,
+                    "minimum": 0,
+                    "title": "Minimum read length",
+                    "description": "Reads shorter than this many bases are removed during read filtration."
+                },
+                "max_read_length": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "title": "Maximum read length",
+                    "description": "Reads longer than this many bases are removed during read filtration. By default there is no maximum."
+                },
+                "min_read_qscore": {
+                    "type": "number",
+                    "default": 10,
+                    "minimum": 0,
+                    "title": "Minimum mean read quality",
+                    "description": "Reads with a mean quality (Phred score) below this are removed during read filtration. Default Q10.",
+                    "help_text": "Use 0 to keep reads of any quality. Q10 suits recent R10.4.1 data; older chemistries may need a lower cut-off."
+                },
+                "post_filter_qc": {
+                    "type": "boolean",
+                    "default": true,
+                    "title": "QC after filtration",
+                    "description": "Run NanoPlot again on the filtered reads.",
+                    "help_text": "Has no effect unless `read_filtration` is switched on. The report then compares each sample's reads before and after filtration."
+                }
+            }
+        },
         "output": {
             "title": "Output Options",
             "type": "object",
@@ -107,7 +156,16 @@
             "fa_icon": "far fa-question-circle",
             "description": "Advanced options for configuring processes inside the workflow.",
             "help_text": "These advanced options do not need to be changed for typical use, but allow fine tuning of workflows for users who want more control over the workflow.",
-            "properties": {}
+            "properties": {
+                "threads": {
+                    "type": "integer",
+                    "default": 4,
+                    "minimum": 1,
+                    "title": "Threads",
+                    "description": "Number of CPU threads for each NanoPlot, Porechop_ABI and chopper task.",
+                    "help_text": "Several samples are processed at the same time, so the total CPU use can be a multiple of this."
+                }
+            }
         },
         "misc": {
             "title": "Miscellaneous Options",
@@ -117,8 +175,8 @@
             "properties": {
                 "disable_ping": {
                     "type": "boolean",
-                    "default": false,
-                    "description": "Enable to prevent sending a workflow ping.",
+                    "default": true,
+                    "description": "Do not send anonymous usage information to Oxford Nanopore's EPI2ME service. On by default.",
                     "overrides": {
                         "epi2mecloud": {
                             "hidden": true
@@ -148,6 +206,9 @@
         },
         {
             "$ref": "#/definitions/samples"
+        },
+        {
+            "$ref": "#/definitions/qc_options"
         },
         {
             "$ref": "#/definitions/output"
@@ -181,14 +242,14 @@
     },
     "resources": {
         "recommended": {
-            "cpus": 2,
-            "memory": "2GB"
+            "cpus": 8,
+            "memory": "16GB"
         },
         "minimum": {
-            "cpus": 2,
-            "memory": "2GB"
+            "cpus": 4,
+            "memory": "8GB"
         },
-        "run_time": "5 minutes per sample",
-        "arm_support": true 
+        "run_time": "About 5-30 minutes per sample, depending on read count; Porechop_ABI takes most of the time.",
+        "arm_support": false
     }
 }

@@ -1,0 +1,8 @@
+# Keep Unix line endings in every checkout, including on Windows: the scripts run
+# inside Linux containers, where Windows (CRLF) line endings break them.
+* text=auto eol=lf
+*.gz binary
+*.bam binary
+*.bai binary
+*.jar binary
+*.png binary
