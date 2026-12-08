@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 ### Changed
 - Faster read filtration: Porechop_ABI and chopper pass uncompressed FASTQ between them instead of compressing it with single-threaded gzip, and `<alias>_filtered.fastq.gz` is compressed with multi-threaded pigz. Published outputs are unchanged.
+- Synced with EPI2ME wf-template v7.0.1: updated ingress, sample sheet validation and workflow models, and the common image `shaf98a224e07799dc5df2e5a364d51333f52fc0f4e` (ezcharts v0.16.2). Read summary statistics are now always produced by ingress, so the internal `wf.fastcat_stats` and `wf.bamstats` settings are gone. The template's optional `--reference` alignment is not used by this workflow.
 
 ## [v0.1.0]
 First release of wf-npreadqc, built from the EPI2ME wf-template v5.7.1.
