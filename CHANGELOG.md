@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+### Changed
+- Faster read filtration: Porechop_ABI and chopper pass uncompressed FASTQ between them instead of compressing it with single-threaded gzip, and `<alias>_filtered.fastq.gz` is compressed with multi-threaded pigz. Published outputs are unchanged.
+
 ## [v0.1.0]
 First release of wf-npreadqc, built from the EPI2ME wf-template v5.7.1.
 ### Added

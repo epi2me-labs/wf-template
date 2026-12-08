@@ -127,7 +127,13 @@ process nanoplot {
     # matplotlib and plotly need a writable home when the container runs as the host user
     export HOME="\$PWD" MPLCONFIGDIR="\$PWD/.mpl"
     mkdir -p "${outdir}"
-    n_bytes=\$( (zcat -f "${reads}" 2>/dev/null || true) | head -c 1 | wc -c)
+    # raw reads are gzipped, filtered reads from chopper are not; the container's
+    # zcat -f gives no output for an uncompressed file, so check each kind directly
+    if [[ "${reads}" == *.gz ]]; then
+        n_bytes=\$( (zcat "${reads}" 2>/dev/null || true) | head -c 1 | wc -c)
+    else
+        n_bytes=\$(head -c 1 "${reads}" | wc -c)
+    fi
     if [ "\$n_bytes" -eq 0 ]; then
         echo "No reads for ${meta.alias} (${stage}); skipping NanoPlot."
         printf 'Metrics\\tdataset\\nnumber_of_reads\\t0\\nnumber_of_bases\\t0\\n' \
@@ -152,7 +158,9 @@ process nanoplot {
 // reads themselves (-abi). Reads with adapters in their middle (likely chimeras)
 // are split at the adapter (default), discarded (--discard_middle) or left alone
 // (--no_split). If inference fails (too few or too short reads), Porechop's
-// built-in adapter list is used instead.
+// built-in adapter list is used instead. The trimmed reads are written uncompressed:
+// they only feed chopper, and Porechop_ABI would otherwise compress them with
+// single-threaded gzip in a separate pass (its container has no pigz).
 process porechop {
     label "porechop_abi"
     cpus params.threads
@@ -163,10 +171,10 @@ process porechop {
     input:
         tuple val(meta), path(reads)
     output:
-        tuple val(meta), path("${meta.alias}_trimmed.fastq.gz"), emit: reads
+        tuple val(meta), path("${meta.alias}_trimmed.fastq"), emit: reads
         tuple val(meta), path("${meta.alias}_porechop_abi.log"), emit: log
     script:
-    String out = "${meta.alias}_trimmed.fastq.gz"
+    String out = "${meta.alias}_trimmed.fastq"
     String log = "${meta.alias}_porechop_abi.log"
     String middle_arg = params.no_split ? "--no_split" \
         : (params.discard_middle ? "--discard_middle" : "")
@@ -174,10 +182,10 @@ process porechop {
     n_bytes=\$( (zcat -f "${reads}" 2>/dev/null || true) | head -c 1 | wc -c)
     if [ "\$n_bytes" -eq 0 ]; then
         echo "No reads for ${meta.alias}; skipping Porechop_ABI." > "${log}"
-        echo -n | gzip > "${out}"
+        : > "${out}"
         exit 0
     fi
-    common_args=(--input "${reads}" --output "${out}" --format fastq.gz \
+    common_args=(--input "${reads}" --output "${out}" --format fastq \
         --threads ${task.cpus} ${middle_arg})
     if ! porechop_abi --ab_initio --temp_dir "\$PWD/porechop_tmp" "\${common_args[@]}" \
         > "${log}" 2>&1
@@ -194,19 +202,20 @@ process porechop {
 
 
 // Length and quality filtering with chopper. chopper reports how many reads it
-// kept on stderr; that line is saved in the log and shown in the report.
+// kept on stderr; that line is saved in the log and shown in the report. chopper
+// can only write to stdout and its container has no pigz, so the reads are written
+// uncompressed and `compressFiltered` makes the published `.fastq.gz`.
 process chopper {
     label "chopper"
     cpus params.threads
     memory "2 GB"
-    publishDir "${params.out_dir}/${meta.alias}", mode: 'copy'
+    publishDir "${params.out_dir}/${meta.alias}", mode: 'copy', pattern: "*.log"
     input:
         tuple val(meta), path(reads)
     output:
-        tuple val(meta), path("${meta.alias}_filtered.fastq.gz"), emit: reads
+        tuple val(meta), path("${meta.alias}_filtered.fastq"), emit: reads
         tuple val(meta), path("${meta.alias}_chopper.log"), emit: log
     script:
-    String out = "${meta.alias}_filtered.fastq.gz"
     String max_arg = params.max_read_length ? "--maxlength ${params.max_read_length}" : ""
     """
     chopper \
@@ -216,7 +225,24 @@ process chopper {
         ${max_arg} \
         --threads ${task.cpus} \
         2> "${meta.alias}_chopper.log" \
-        | gzip > "${out}"
+        > "${meta.alias}_filtered.fastq"
+    """
+}
+
+
+// Compress and publish the filtered reads with multi-threaded pigz.
+process compressFiltered {
+    label "wf_common"
+    cpus params.threads
+    memory "1 GB"
+    publishDir "${params.out_dir}/${meta.alias}", mode: 'copy'
+    input:
+        tuple val(meta), path(reads)
+    output:
+        tuple val(meta), path("${meta.alias}_filtered.fastq.gz")
+    script:
+    """
+    pigz -p ${task.cpus} -c "${reads}" > "${meta.alias}_filtered.fastq.gz"
     """
 }
 
@@ -292,6 +318,7 @@ workflow pipeline {
         if (params.read_filtration) {
             porechop(raw)
             chopper(porechop.out.reads)
+            compressFiltered(chopper.out.reads)
             filtration_logs = porechop.out.log.mix(chopper.out.log)
                 .map { meta, log_file -> log_file }
             versions = versions.mix(getVersionsFiltration(), getVersionsChopper())
